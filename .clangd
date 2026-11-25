@@ -1,3 +1,42 @@
 CompileFlags:
-  Add: [-xc, -std=c99, -Wno-unused-parameter]
-  Compiler: clang
+
+  Add: 
+  - -Wall
+  - -Wextra
+  - -Wshadow
+  - -Wno-unused
+  - -Werror=return-type
+  - -Wconversion
+  -  -I /usr/lib/gcc/x86_64-redhat-linux/15/include
+  -  -I /usr/local/include
+  -  -I /usr/include
+---
+If: 
+  PathMatch: [.*\.c, .*\.h]
+CompileFlags:
+  Add:
+  - -std=c99
+  - -Werror
+---
+If:
+  PathExclude: [.*\.c, .*\.h]
+CompileFlags:
+  Add:
+  - -I /usr/lib/gcc/x86_64-redhat-linux/15/../../../../include/c++/15V
+  -  -I /usr/lib/gcc/x86_64-redhat-linux/15/../../../../include/c++/15/x86_64-redhat-linux
+  -  -I /usr/lib/gcc/x86_64-redhat-linux/15/../../../../include/c++/15/backward
+  - -Wall
+  - -Wextra
+  - -Wshadow
+  - -Wno-unused
+  - -Werror=return-type
+  - -Wconversion
+  - -Wfloat-equal
+  - -Wno-sign-conversion
+  - -std=c++20
+---
+
+  Index:
+    Backgroud: Skip
+
+  Compiler: gcc
