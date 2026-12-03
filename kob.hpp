@@ -6,12 +6,22 @@
 #include <format>
 #include <initializer_list>
 #include <limits>
-#include <memory>
 #include <ranges>
 #include <span>
+#include <sys/types.h>
+#include <vector>
+
+#define KOB_SILLY
+#ifdef KOB_SILLY
+    #define in :
+#endif
 
 namespace kob {
 
+using kob_bool = unsigned char;
+
+#define KOB_NDARRAY
+#ifdef KOB_NDARRAY
 template<typename T, std::size_t HEIGHT, std::size_t WIDTH = HEIGHT>
 // using nd_array = std::array<std::array<T, M>, N>;
 struct nd_array {
@@ -40,10 +50,10 @@ struct nd_array {
     explicit constexpr nd_array(
         std::initializer_list<std::initializer_list<T>> rows
     ) {
-        assert(rows.size() <= HEIGHT);
+        // assert(rows.size() <= HEIGHT);
         std::size_t i = 0;
         for (const auto& row : rows) {
-            assert(row.size() <= WIDTH);
+            // assert(row.size() <= WIDTH);
             std::size_t j = 0;
             for (const auto& v : row)
                 _raw[i][j++] = v;
@@ -52,7 +62,6 @@ struct nd_array {
     }
 
     // shape
-
     template<typename RT = size_type>
     static constexpr RT num_rows() noexcept {
         static_assert(
@@ -79,7 +88,7 @@ struct nd_array {
         return static_cast<RT>(WIDTH);
     }
 
-    static constexpr size_type size() noexcept {
+    static consteval size_type size() noexcept {
         return HEIGHT * WIDTH;
     }
 
@@ -256,127 +265,168 @@ struct nd_array {
                 if (pred(i, j))
                     _raw[i][j] = value;
     }
-
-    // rectangle, clipped to the grid
-    constexpr void fill_rect(
-        size_type top,
-        size_type left,
-        size_type h,
-        size_type w,
-        const T& value
-    ) {
-        const size_type bottom = std::min(top + h, HEIGHT);
-        const size_type right = std::min(left + w, WIDTH);
-        for (size_type i = top; i < bottom; ++i)
-            for (size_type j = left; j < right; ++j)
-                _raw[i][j] = value;
-    }
-
-    // filled disc centred on (cy, cx), clipped to the grid
-    constexpr void
-    fill_circle(index_type cy, index_type cx, index_type r, const T& value) {
-        constexpr index_type H = static_cast<index_type>(HEIGHT);
-        constexpr index_type W = static_cast<index_type>(WIDTH);
-        for (index_type i = std::max<index_type>(cy - r, 0);
-             i <= std::min(cy + r, H - 1);
-             ++i)
-            for (index_type j = std::max<index_type>(cx - r, 0);
-                 j <= std::min(cx + r, W - 1);
-                 ++j) {
-                const index_type di = i - cy, dj = j - cx;
-                if (di * di + dj * dj <= r * r)
-                    _raw[i][j] = value;
-            }
-    }
 };
 
-template<typename T, std::size_t N>
+#endif
+
+template<typename T>
 constexpr T mean(std::span<const T> arr) {
-    T sum = 0;
+    T sum = static_cast<T>(0);
     for (size_t i = 0; i < arr.size(); ++i) {
         sum += arr[i];
     }
     return sum / arr.size();
 }
 
-using kob_bool = unsigned char;
-// using bool_vec = std::vector<kob_bool>;
+template<auto START, decltype(START) END, decltype(START) STEP>
+consteval inline auto _range_find_size() {
+    std::size_t sz = 0;
+    for (auto v = START; v < END; v += STEP) {
+        sz++;
+    }
+    return sz;
+}
 
-template<typename T>
-class Ref {
-    struct RefVal {
-        T _value {};
-        int64_t _refs = 0;
+template<
+    auto START,
+    decltype(START) END,
+    decltype(START) STEP = static_cast<decltype(START)>(1)>
+consteval inline auto range() {
+    using T = decltype(START);
+
+    constexpr bool ascending = START < END;
+    constexpr std::size_t SZ = _range_find_size<START, END, STEP>();
+    T base = ascending ? START : END;
+
+    std::array<T, SZ> out {};
+    for (size_t i = 0; i < SZ; ++i) {
+        out.at(i) = base;
+        base = ascending ? base + STEP : base - STEP;
+    }
+
+    return out;
+}
+
+template<auto END>
+consteval inline auto range() {
+    using T = decltype(END);
+    constexpr T STEP = static_cast<T>(1);
+    constexpr std::size_t SZ = _range_find_size<static_cast<T>(0), END, STEP>();
+
+    T base = static_cast<T>(0);
+    std::array<T, SZ> out {};
+    for (size_t i = 0; i < SZ; ++i) {
+        out.at(i) = base;
+        base += STEP;
+    }
+    return out;
+}
+
+template<typename T, typename Fn>
+struct View {
+  private:
+    enum class ViewKind {
+        Invalid = 0,
+        Map,
+        Filter,
     };
 
-    RefVal* _raw = nullptr;
+    std::span<const T> _arr;
+    Fn _op;
+    ViewKind _kind = ViewKind::Invalid;
 
-    constexpr void dealloc() {
-        delete this->_raw;
-    }
+    View() = default;
 
-    constexpr void inc_ref() {
-        if (this->_raw != nullptr) {
-            this->_raw->_refs += 1;
-        }
-    }
-
-    constexpr void def_ref() {
-        if (this->_raw != nullptr) {
-            assert(this->_raw->_refs > 0);
-            if (this->_raw->_refs == 0) {
-                this->dealloc();
-                this->_raw = nullptr;
-            } else {
-                this->_raw->_refs -= 1;
-            }
-        }
-    }
-
-    constexpr explicit Ref(RefVal* ptr) : _raw(ptr) {
-        this->inc_ref();
-    }
+    View(std::span<const T> arr, Fn fn, ViewKind kind) :
+        _arr(arr),
+        _op(fn),
+        _kind(kind) {}
 
   public:
-    constexpr Ref() = default;
-    constexpr Ref(std::nullptr_t p) = default;
-
-    constexpr Ref(const Ref& other) {
-        this->_raw = other._raw;
-        this->inc_ref();
+    static inline auto map(std::span<const T> arr, const Fn& fn) {
+        return View<T, Fn>(arr, fn, ViewKind::Map);
     }
 
-    template<typename... Args>
-    static constexpr Ref<T> make_ref(Args&&... args) {
-        RefVal* raw = new RefVal((std::forward<Args>(args), ...));
-        return Ref(raw);
+    static inline auto filter(std::span<const T> arr, const Fn& fn) {
+        return View<T, Fn>(arr, fn, ViewKind::Filter);
     }
 
-    static constexpr Ref<T> from_this(T* ptr) {
-        if (ptr != nullptr) {
-            auto* val_ptr = std::reinterpret_pointer_cast<RefVal*>(ptr);
-            return Ref(val_ptr);
+    constexpr inline auto collect() {
+        std::vector<T> out {};
+        if (this->_kind == ViewKind::Invalid) {
+            return out;
         }
-        return Ref(nullptr);
-    }
 
-    constexpr T* raw() {
-        if (this->_raw != nullptr) {
-            return &this->_raw->_value;
+        out.reserve(this->_arr.size());
+        for (size_t i = 0; i < this->_arr.size(); ++i) {
+            const auto& v = this->_arr[i];
+            switch (this->_kind) {
+                case ViewKind::Map:
+                    out.emplace_back(this->_op(v));
+                    break;
+                case ViewKind::Filter:
+                    if (this->_op(v))
+                        out.emplace_back(v);
+                    break;
+                case ViewKind::Invalid:
+                    return std::vector<T> {};
+            }
         }
-        return nullptr;
-    }
-
-    constexpr const T* raw() const {
-        if (this->_raw != nullptr) {
-            return &this->_raw->_value;
-        }
-        return nullptr;
+        return out;
     }
 };
 
+template<typename T, typename Fn>
+constexpr inline auto map(std::span<const T> arr, const Fn& fn) {
+    return View<T, Fn>::map(arr, fn);
+}
+
+template<typename T, typename Fn>
+constexpr inline auto filter(std::span<const T> arr, const Fn& fn) {
+    return View<T, Fn>::filter(arr, fn);
+}
+
+template<typename T, typename Fn, std::size_t N>
+constexpr inline auto map(const std::array<T, N>& arr, const Fn& fn) {
+    return View<T, Fn>::map(std::span {arr}, fn);
+}
+
+template<typename T, typename Fn, std::size_t N>
+constexpr inline auto filter(const std::array<T, N>& arr, const Fn& fn) {
+    return View<T, Fn>::filter(std::span {arr}, fn);
+}
+
+template<typename T, std::size_t N = std::dynamic_extent>
+constexpr inline auto
+_debug_str_raw(std::span<const T, N> arr, const std::string& name = "") {
+    std::string res = name + "[";
+    for (const auto& v : arr) {
+        res.append(std::format("{}, ", v));
+    }
+    res.pop_back();
+    res.pop_back();
+    res.push_back(']');
+    return res;
+}
+
+template<typename T>
+constexpr inline auto debug_str(std::span<const T> arr) {
+    return _debug_str_raw(arr, "span");
+}
+
+template<typename T, std::size_t N>
+constexpr inline auto debug_str(const std::array<T, N>& arr) {
+    return _debug_str_raw(std::span<const T, N>(arr), "array");
+}
+
+template<typename T>
+constexpr inline auto debug_str(const std::vector<T>& arr) {
+    return _debug_str_raw(std::span<const T>(arr), "vector");
+}
+
 } // namespace kob
 
+#ifdef KOB_NDARRAY
 template<typename T, std::size_t N, std::size_t M>
 struct std::formatter<kob::nd_array<T, N, M>> {
     std::formatter<T> elem; // the element formatter handles the spec
@@ -402,3 +452,4 @@ struct std::formatter<kob::nd_array<T, N, M>> {
         return out;
     }
 };
+#endif
