@@ -309,17 +309,7 @@ consteval inline auto range() {
 
 template<auto END>
 consteval inline auto range() {
-    using T = decltype(END);
-    constexpr T STEP = static_cast<T>(1);
-    constexpr std::size_t SZ = _range_find_size<static_cast<T>(0), END, STEP>();
-
-    T base = static_cast<T>(0);
-    std::array<T, SZ> out {};
-    for (size_t i = 0; i < SZ; ++i) {
-        out.at(i) = base;
-        base += STEP;
-    }
-    return out;
+    return range<static_cast<decltype(END)>(0), END>();
 }
 
 template<typename T, typename Fn>
