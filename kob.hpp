@@ -396,6 +396,25 @@ constexpr inline auto filter(const std::array<T, N>& arr, const Fn& fn) {
     return View<T, Fn>::filter(std::span {arr}, fn);
 }
 
+// -- ENUMERATE -- //
+
+template<std::ranges::contiguous_range R>
+    requires std::ranges::borrowed_range<R> || std::is_lvalue_reference_v<R>
+constexpr auto enumerate(R&& r) {
+    using Ref = std::ranges::range_reference_t<R>; // T& or const T&
+    std::vector<std::pair<std::size_t, Ref>> out;
+    out.reserve(std::ranges::size(r));
+    std::size_t idx = 0;
+    for (auto&& v : r) {
+        out.emplace_back(idx++, v);
+    }
+    return out;
+}
+
+// -- ENUMERATE -- //
+
+// -- DEBUG_STR -- //
+
 template<typename T, std::size_t N = std::dynamic_extent>
 constexpr inline auto
 _debug_str_raw(std::span<const T, N> arr, const std::string& name = "") {

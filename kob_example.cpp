@@ -12,5 +12,9 @@ int main() {
     auto filtered =
         kob::filter(arr, [](const auto& x) { return x % 3 == 0; }).collect();
     printf("%s\n", kob::debug_str(filtered).c_str());
+
+    for (auto [idx, val] : kob::enumerate(filtered)) {
+        printf("[%lu] %d\n", idx, val);
+    }
     return 0;
 }
